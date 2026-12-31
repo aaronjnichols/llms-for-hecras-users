@@ -18,6 +18,9 @@ __pycache__/
 
 # Model inputs are distributed as release assets, not Git source files.
 /data/
+/student/data/
+/student/work/
+/student/outputs/
 
 # Disposable HEC-RAS copies and generated course artifacts
 /work/

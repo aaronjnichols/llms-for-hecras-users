@@ -31,11 +31,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .course_setup import DEFAULT_RAS_EXE
+else:
+    from course_setup import DEFAULT_RAS_EXE
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = REPO_ROOT / "data" / "Example_Projects_7_0"
 WORK_ROOT = REPO_ROOT / "work"
 OUTPUT_ROOT = REPO_ROOT / "outputs"
-DEFAULT_RAS_EXE = Path(r"C:\Program Files (x86)\HEC\HEC-RAS\7.0.1\Ras.exe")
 PLAN_PATTERN = re.compile(r"^(?P<stem>.+)\.p(?P<number>\d{2})$", re.IGNORECASE)
 FLOW_FILE_PATTERN = re.compile(r"^[fuq]\d{2}$", re.IGNORECASE)
 CATEGORY_ORDER = ("steady", "unsteady_1d", "unsteady_2d", "sediment", "pipes")
@@ -563,7 +567,7 @@ def run_one(project_path: Path, plan_number: str, ras_exe: Path, result_path: Pa
             """Keep the plan's existing logging level during bulk smoke runs."""
             return True
 
-        # ras-commander 0.99.1 otherwise changes every plan to ``Write Detailed=1``.
+        # ras-commander otherwise changes every plan to ``Write Detailed=1``.
         # That can generate multi-gigabyte .bco files for calibration examples. The
         # final HDF still contains the compute messages used by verify=True.
         BcoMonitor.enable_detailed_logging = staticmethod(preserve_plan_logging_setting)

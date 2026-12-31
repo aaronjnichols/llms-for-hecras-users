@@ -20,8 +20,17 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 REPO = Path(__file__).resolve().parents[1]
-DEFAULT_RAS_EXE = Path(r"C:\Program Files (x86)\HEC\HEC-RAS\7.0.1\Ras.exe")
+RELEASES = {"7.0.1": ("7.00.0001", "7.0.0.1"), "7.0.2": ("7.00.0002", "7.0.0.2")}
+INSTALL_ROOT = Path(os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "HEC/HEC-RAS"
 PLANS = {"beaver-creek": "01", "davis": "02"}
+
+
+def default_ras_exe(root: Path = INSTALL_ROOT) -> Path:
+    paths = [root / version / "Ras.exe" for version in RELEASES]
+    return next((path for path in paths if path.is_file()), paths[0])
+
+
+DEFAULT_RAS_EXE = default_ras_exe()
 
 
 def read_json(path: Path) -> dict:
@@ -246,21 +255,24 @@ def prepare(root: Path) -> Path:
 
 
 def validate_engine_info(info: dict) -> None:
-    """Require the metadata observed in the official HEC-RAS 7.0.1 executable."""
+    """Require one complete set of observed executable metadata."""
+    release = info.get("release")
+    if release not in RELEASES:
+        raise ValueError("Use HEC-RAS 7.0.2 or 7.0.1. Its version metadata differs.")
+    version, fixed = RELEASES[release]
     expected = {
-        "FileDescription": "HEC-RAS 7.0.1",
+        "FileDescription": f"HEC-RAS {release}",
         "CompanyName": "Hydrologic Engineering Center",
-        "FileVersion": "7.00.0001",
-        "ProductVersion": "7.00.0001",
+        "FileVersion": version,
+        "ProductVersion": version,
     }
     if (
-        info.get("release") != "7.0.1"
-        or info.get("fixed_file_version") != "7.0.0.1"
-        or info.get("fixed_product_version") != "7.0.0.1"
+        info.get("fixed_file_version") != fixed
+        or info.get("fixed_product_version") != fixed
         or not info.get("translations")
         or any(item.get("strings") != expected for item in info["translations"])
     ):
-        raise ValueError("Use the official HEC-RAS 7.0.1 executable. Its version metadata differs.")
+        raise ValueError("Use the official HEC-RAS 7.0.2 or 7.0.1 executable. Its version metadata differs.")
 
 
 def executable_version(path: Path) -> dict:
@@ -303,9 +315,8 @@ def windows_file_version(path: Path) -> dict:
         return f"{ms >> 16}.{ms & 65535}.{ls >> 16}.{ls & 65535}"
 
     return {
-        "release": "7.0.1"
+        "release": strings[0]["strings"]["FileDescription"].removeprefix("HEC-RAS ")
         if strings
-        and all(item["strings"]["FileDescription"] == "HEC-RAS 7.0.1" for item in strings)
         else "unknown",
         "fixed_file_version": dotted(fixed["FileVersionMS"], fixed["FileVersionLS"]),
         "fixed_product_version": dotted(fixed["ProductVersionMS"], fixed["ProductVersionLS"]),
@@ -425,22 +436,24 @@ def run(root: Path, model: str, ras_exe: Path, timeout: int) -> Path:
     return output
 
 
-def lesson_results(result: Path, model: str, output: Path) -> dict:
+def lesson_results(result: Path, model: str, output: Path, release: str) -> dict:
     import h5py
     import numpy as np
 
     # CLI and test imports use the same local readers.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from export_beaver_creek_may74_xs import PROFILE_NAME, extract_cross_sections
-    from plot_davis_inlet_vs_pump import INLET_FLOW, PUMP_RESULTS
-    from report_davis_output_interval import (
+    from model_checks import (
         CONDUIT_INDICES,
+        INLET_FLOW,
         NODE_ATTRS,
         NODE_INDICES,
         NODE_WSE,
         PIPE_ATTRS,
         PIPE_FLOW,
+        PROFILE_NAME,
+        PUMP_RESULTS,
         decode,
+        extract_cross_sections,
         network_indices,
         read_series,
         result_column,
@@ -456,7 +469,8 @@ def lesson_results(result: Path, model: str, output: Path) -> dict:
     facts = {"datasets": {}}
     with h5py.File(result, "r") as hdf:
         if (
-            not re.match(r"^HEC-RAS 7\.0\.1(?:\s|$)", decode(hdf.attrs["File Version"]))
+            release not in RELEASES
+            or decode(hdf.attrs["File Version"]).split()[:2] != ["HEC-RAS", release]
             or decode(hdf.attrs["Units System"]) != "US Customary"
         ):
             raise ValueError("Result version or units differ.")
@@ -623,9 +637,9 @@ def check(root: Path, output: Path) -> dict:
     if not record["started_epoch"] <= result.stat().st_mtime <= record["ended_epoch"] + 2:
         raise ValueError("Result is stale or has a later modification time.")
     validate_engine_info(record["executable_version_info"])
-    if record["executable_version"] != "7.0.1":
+    if record["executable_version"] != record["executable_version_info"]["release"]:
         raise ValueError("Recorded executable version differs.")
-    facts = lesson_results(result, model, output)
+    facts = lesson_results(result, model, output, record["executable_version"])
     save_json(
         output_file(output, "check.json"),
         {

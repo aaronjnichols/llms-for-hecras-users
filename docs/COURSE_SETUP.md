@@ -1,53 +1,76 @@
-# Course setup and first model runs
+# Lesson 00 • Student ZIP checklist
 
-Use Windows x64 with HEC-RAS 7.0.1 installed. Open HEC-RAS once. Complete its first-use steps, then close it. This lesson prepares two model copies and checks their first results. You do not need Git, Python knowledge, or an agent to complete setup.
+Give students [the setup instructions](../student/README.md) in `HEC-RAS-Course.zip`.
+The ZIP contains `README.md`, `AGENTS.md`, `Course.ps1`, `requirements.txt` and
+`data/`. The student runs Setup once and Run when ready to compute. Each Run
+creates new folders under `work/` and `outputs/`.
 
-This lesson is a draft. See [Instructor notes](COURSE_SETUP_INSTRUCTOR.md) for test status and limits.
+## Build on the instructor computer
 
-## 1. Download the course folder
+Use the instructor `.venv`, HEC-RAS 7.0.1 or 7.0.2 and the complete USACE examples in
+`data/Example_Projects_7_0/`. The source folders are `Applications Guide/Example 1 - Critical Creek`
+and `Pipes/Davis`.
 
-Open the [course repository](https://github.com/aaronjnichols/llms-for-hecras-users). Select **Code > Download ZIP**. In File Explorer, select **Extract All**. Open the extracted folder that contains `Setup Course.cmd` and `Run Models.cmd`.
-
-Put this folder outside OneDrive. Use a short full path, with 80 characters or fewer. For example, use `C:\HECRAS-Course` if you can write there. Do not run the files from inside the ZIP. If you already use Git, you can clone the repository instead.
-
-The repository ZIP contains the course code. It does not contain the model inputs. Setup downloads the separate model input release for you. You do not need to find or extract model ZIPs.
-
-## 2. Open Setup Course.cmd
-
-Double-click `Setup Course.cmd`. Keep the window open while setup works. Setup finds a suitable Python installation. If none exists, it installs the course Python for your Windows user. It creates the local course environment, installs the fixed course libraries, and downloads and checks the Beaver Creek and Davis inputs.
-
-Wait for this message:
-
-```text
-SETUP COMPLETE. Next, open Run Models.cmd.
+```powershell
+.\.venv\Scripts\python.exe -m instructor.build_student --outlet "C:\_llms_for_hecras_users\RAS_Models\BlueNobCanyon\gis\outlet.shp"
 ```
 
-Setup saves a log under `outputs/setup_<id>/setup.log`. It puts checked source models under `data/`. Do not edit these files. Setup does not compute a model.
+Use the path to the original outlet on the instructor computer. Later builds can
+omit `--outlet` to reuse the checked student copy. The builder includes only the
+`.shp`, `.shx`, `.dbf`, `.prj` and `.cpg` files in `data/BlueNobCanyon/gis/`.
+Lesson 00 checks these files and runs only Critical Creek and Davis.
 
-## 3. Open Run Models.cmd and review the results
+The builder verifies complete copies under `work/lesson00_build_*/`. It saves
+the original file hashes there. It uses RAS Commander to remove the `p02`,
+`g02` and `f02` entries from the Critical Creek copy. It checks the remaining
+project lines and compares the original plan, geometry and flow file hashes.
+For Davis it removes unused Mapper links and checks every input against the
+[v0.1.1 Davis hashes](model_inputs_release.json). The builder does not compute plans.
 
-Double-click `Run Models.cmd`. It computes Beaver Creek plan 01, then Davis plan 02. Each run uses a new complete copy under `work/`. Each model has a 900-second time limit. The tool stops if a run or result check fails.
+| Student folder | Plan | Geometry | Flow |
+| --- | --- | --- | --- |
+| `data/Critical Creek` | `CRITCREK.p01` | `CRITCREK.g01` | `CRITCREK.F01` |
+| `data/Davis` | `DavisStormSystem.p02` | `DavisStormSystem.g02` | `DavisStormSystem.u01` |
 
-Wait for `Models complete. Read` and the printed file path. Open that `FIRST_RUN_RESULTS.txt` file under `outputs/lesson00_<id>/`. Confirm that it says `PASS`. The file gives the exact working project, result HDF, and evidence paths for both models. Keep this file.
+The first build creates `student/data/`. Later builds stop if these inputs
+differ. Inspect differences before changing the input list or its SHA-256 in
+`student/Course.ps1`. The builder writes `dist/HEC-RAS-Course.zip` from a fixed
+file list. The student package excludes lesson scripts, previous runs, the
+instructor environment and the completed Blue Nob Canyon model.
 
-Open each listed working project in HEC-RAS 7.0.1. Check the project path. For Beaver Creek, select plan 01 and review the May '74 flood profile and cross-section results. For Davis, select plan 02 and review computation messages, volume accounting, and stage and flow plots. Compare the results with the saved check summaries. Close without saving changes.
+## Update only the launcher or instructions
 
-Keep the Beaver Creek work folder and its `BEAVCREK.p01.hdf` for Lesson 04. Use the exact result path from your summary. A passing check does not establish that a model is suitable for design.
+Extract a previous verified student ZIP to a new folder under `work/`.
+Keep a copy of the previous ZIP before you build. Use the path to the
+extracted `data` folder. The builder checks the input list and all file
+hashes against the manifest pinned in `student/Course.ps1`. This command
+does not use the models in your local `student/data/` folder.
 
-## If a step fails
-
-- For a folder or path error, extract a new copy to a short folder outside OneDrive.
-- For a download error, keep the log, check network access, then try setup again.
-- For a Python, package, or source-file conflict, keep the files and send the setup log to the instructor.
-- For a model error, keep the work folder and result summary. Ask the instructor to check the HEC-RAS version and failure record. Do not change model inputs to force success.
-
-## Optional Codex instruction
-
-Open this course folder in Codex. Use this prompt:
-
-```text
-Read AGENTS.md. Run "Setup Course.cmd" --no-pause.
-If it passes, run "Run Models.cmd" --no-pause.
-Report the setup log and FIRST_RUN_RESULTS.txt paths.
-Stop on failure. Preserve all source files under data/.
+```powershell
+.\.venv\Scripts\python.exe -m instructor.build_student --inputs-from ".\work\lesson00_previous\HEC-RAS-Course\data"
 ```
+
+See the [version comparison](HEC_RAS_VERSION_CHECK.md) for the differences
+students can expect when they follow the Davis video.
+
+## Before release
+
+1. Extract the ZIP to a new local folder. Use a clean Windows x64 account with
+   Python 3.13, the Python launcher and HEC-RAS 7.0.1 or 7.0.2. Complete
+   the first-use steps in each version you test.
+2. Follow the student README. Check that Setup creates a separate environment.
+   Check that `pip check` passes and Setup creates no plan results.
+3. Use Run. Check `FIRST_RUN_RESULTS.txt` and `course.log`. The time limit is
+   900 seconds per plan. Confirm both plan HDFs are new and in the listed work
+   folders. Keep the logs and record the elapsed times.
+4. Repeat with the other release. Use `-RasExe` to select the exact executable.
+   Check that the HDF version matches the version in `FIRST_RUN_RESULTS.txt`.
+   Open both work projects. Check the `100 yr` profile in Critical Creek.
+   Check the full Davis simulation window, pipe time series, messages and
+   volume accounting. Review warnings and missing data. Check both Lesson 04
+   examples and the Lesson 05 baseline before recording.
+5. Record the ZIP version, byte count, SHA-256 and test evidence for the release.
+   Attach the tested ZIP as a named release asset. Keep earlier releases unchanged.
+
+Historical [Beaver Creek records](COURSE_SETUP_INSTRUCTOR.md) apply to the
+previous setup. They do not verify this ZIP.

@@ -285,7 +285,7 @@ def test_beaver_check_has_no_student_script_dependency(tmp_path, monkeypatch):
     import numpy as np
     import pandas as pd
 
-    from scripts import export_beaver_creek_may74_xs as reader
+    from scripts import model_checks as reader
 
     original_import = builtins.__import__
 
@@ -296,7 +296,7 @@ def test_beaver_check_has_no_student_script_dependency(tmp_path, monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
     # Use the same module name as the CLI's local import.
-    monkeypatch.setitem(__import__("sys").modules, "export_beaver_creek_may74_xs", reader)
+    monkeypatch.setitem(__import__("sys").modules, "model_checks", reader)
     monkeypatch.setattr(
         reader,
         "extract_cross_sections",
@@ -323,7 +323,9 @@ def test_beaver_check_has_no_student_script_dependency(tmp_path, monkeypatch):
         ):
             dataset = hdf.create_dataset(path, data=np.ones((1, 14)))
             dataset.attrs["Variable_Unit"] = np.array([[b"value", unit.encode()]])
-    assert setup.lesson_results(result, "beaver-creek", tmp_path)["datasets"]
+    assert setup.lesson_results(result, "beaver-creek", tmp_path, "7.0.1")["datasets"]
+    with pytest.raises(ValueError, match="version or units"):
+        setup.lesson_results(result, "beaver-creek", tmp_path, "7.0.2")
     assert (tmp_path / "beaver_creek_may74_results.csv").is_file()
 
 
@@ -495,6 +497,28 @@ def test_actual_official_executable_metadata_is_accepted(tmp_path, monkeypatch):
     info = engine_metadata()
     monkeypatch.setattr(setup, "windows_file_version", lambda path: info)
     assert setup.executable_version(exe) == info
+
+
+def test_default_prefers_701_and_falls_back_to_702(tmp_path):
+    for version in ("7.0.2", "7.0.1"):
+        exe = tmp_path / version / "Ras.exe"
+        exe.parent.mkdir()
+        exe.touch()
+        assert setup.default_ras_exe(tmp_path) == exe
+
+
+def test_702_metadata_must_match_in_all_fields():
+    info = engine_metadata("release", "7.0.2")
+    with pytest.raises(ValueError, match="metadata differs"):
+        setup.validate_engine_info(info)
+    info["fixed_file_version"] = info["fixed_product_version"] = "7.0.0.2"
+    info["translations"][0]["strings"].update(
+        FileDescription="HEC-RAS 7.0.2", FileVersion="7.00.0002", ProductVersion="7.00.0002"
+    )
+    setup.validate_engine_info(info)
+    info["release"] = "7.0.3"
+    with pytest.raises(ValueError, match="metadata differs"):
+        setup.validate_engine_info(info)
 
 
 @pytest.mark.parametrize(

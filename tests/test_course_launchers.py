@@ -184,8 +184,10 @@ def test_real_course_interpreter():
 
 def test_cmd_launchers_no_pause_and_exit_codes(tmp_path):
     root = tmp_path / "course with spaces"
-    (root / "scripts").mkdir(parents=True)
-    (root / "scripts/setup_course.ps1").write_text("exit 23\n")
+    (root / "student").mkdir(parents=True)
+    (root / "student/Course.ps1").write_text(
+        "param($Action)\nif ($Action -eq 'Setup') {exit 23}\nif ($Action -eq 'Run') {exit 1}\nexit 99\n"
+    )
     for name, expected in (("Setup Course.cmd", 23), ("Run Models.cmd", 1)):
         launcher = root / name
         launcher.write_bytes((REPO / name).read_bytes())
@@ -285,37 +287,42 @@ def test_run_all_cli_completion_points_to_readable_summary(tmp_path, monkeypatch
     assert "run-all.json" not in output
 
 
-def test_models_cmd_ignores_python_overrides_and_keeps_local_imports(tmp_path):
+def test_student_check_ignores_python_overrides(tmp_path):
     root = tmp_path / "model launcher with spaces"
-    scripts = root / "scripts"
-    scripts.mkdir(parents=True)
-    subprocess.run(
-        [
-            str(REPO / ".venv/Scripts/python.exe"),
-            "-I",
-            "-m",
-            "venv",
-            "--without-pip",
-            str(root / ".venv"),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    launcher = root / "Run Models.cmd"
-    launcher.write_bytes((REPO / "Run Models.cmd").read_bytes())
-    (scripts / "neighbor.py").write_text("VALUE = 42\n")
-    (scripts / "course_setup.py").write_text(
-        "import neighbor, sys; assert neighbor.VALUE == 42; assert sys.argv[1:] == ['run-all']; print('MODEL LAUNCHER CHECK PASSED')\n"
-    )
+    if not (REPO / "student/data/inputs.sha256").exists():
+        pytest.skip("Build the student package first")
+    import shutil
+
+    shutil.copytree(REPO / "student/data", root / "data")
+    shutil.copy2(REPO / "student/requirements.txt", root)
+    # Exercise the Windows PowerShell command line with the existing instructor environment.
+    launcher = root / "Course.ps1"
+    code = (REPO / "student/Course.ps1").read_text()
+    code = code.replace(
+        r"Join-Path $PSScriptRoot '.venv\Scripts\python.exe'",
+        f"'{REPO / '.venv/Scripts/python.exe'}'",
+    ).replace(r"'.venv\pyvenv.cfg'", f"'{REPO / '.venv/pyvenv.cfg'}'")
+    launcher.write_text(code)
     env = dict(os.environ)
     env.update(PYTHONHOME=str(root / "invalid home"), PYTHONPATH=str(root / "invalid modules"))
     result = subprocess.run(
-        ["cmd", "/c", str(launcher), "--no-pause"],
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(launcher),
+            "-Action",
+            "Check",
+        ],
         env=env,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=45,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "MODEL LAUNCHER CHECK PASSED" in result.stdout
-    assert "Press any key" not in result.stdout
+    assert "Check complete" in result.stdout
+    transcript = next((root / "outputs").glob("check_*/course.log"))
+    assert b"Checked both source models" in transcript.read_bytes()
+    assert not (root / "work").exists()

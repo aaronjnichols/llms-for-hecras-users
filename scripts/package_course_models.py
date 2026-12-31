@@ -21,6 +21,11 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import h5py
 import numpy as np
 
+if __package__:
+    from .course_setup import executable_version
+else:
+    from course_setup import executable_version
+
 REPO = Path(__file__).resolve().parents[1]
 VERSION = "v0.1.1"
 MODELS = {
@@ -143,8 +148,7 @@ def stage_inputs(stage_root: Path, ras_exe: Path) -> None:
     stage_root = below(stage_root, "work")
     if stage_root.exists():
         raise FileExistsError(f"Use a new staging directory: {stage_root}")
-    if not ras_exe.is_file():
-        raise FileNotFoundError(f"HEC-RAS executable not found: {ras_exe}")
+    release = executable_version(ras_exe)["release"]
     stage_root.mkdir(parents=True)
     source_hashes = {}
     packages = {}
@@ -192,7 +196,7 @@ def stage_inputs(stage_root: Path, ras_exe: Path) -> None:
             "model": model_id,
             "purpose": model["purpose"],
             "source": f"data/{model['directory']}",
-            "engine_for_checks": "HEC-RAS 7.0.1",
+            "engine_for_checks": f"HEC-RAS {release}",
             "upstream": "USACE HEC-RAS example-project corpus supplied in the course workspace.",
             "upstream_original_archive_sha256": None,
             "source_information": "https://www.hec.usace.army.mil/software/hec-ras/download.aspx",
@@ -223,7 +227,7 @@ def stage_inputs(stage_root: Path, ras_exe: Path) -> None:
             f"{model_id} course model inputs {VERSION}\n"
             "Extract this archive under the course data/ folder.\n"
             f"Project: {model['directory']}/{model['stem']}.prj\n"
-            f"Plans: {', '.join(model['plans'])}. Use HEC-RAS 7.0.1.\n"
+            f"Plans: {', '.join(model['plans'])}. Use HEC-RAS {release}.\n"
             "Copy the complete model folder to a new work/ directory before a run.\n"
             f"Computed result files are not included. See {metadata_name} for hashes and source changes.\n",
             encoding="utf-8",
@@ -254,6 +258,7 @@ def check_staging(stage_root: Path) -> dict[str, Any]:
 
 
 def verify_runs(stage_root: Path, evidence: Path, ras_exe: Path, timeout: int) -> None:
+    release = executable_version(ras_exe)["release"]
     check_staging(stage_root)
     input_file_hashes = {
         model_id: file_hashes(stage_root / "inputs" / model_id / model["directory"])
@@ -303,7 +308,7 @@ def verify_runs(stage_root: Path, evidence: Path, ras_exe: Path, timeout: int) -
             with h5py.File(hdf_path, "r") as hdf:
                 engine = hdf.attrs.get("File Version", b"")
                 engine = engine.decode() if isinstance(engine, bytes) else str(engine)
-                if "7.0.1" not in engine or "Results" not in hdf:
+                if engine.split()[:2] != ["HEC-RAS", release] or "Results" not in hdf:
                     raise ValueError(f"Result engine or Results group differs: {hdf_path}")
                 if model_id == "beaver-creek":
                     root = "Results/Steady/Output/Output Blocks/Base Output/Steady Profiles"
