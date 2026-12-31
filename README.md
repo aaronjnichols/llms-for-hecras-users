@@ -6,53 +6,54 @@ The ZIP includes the model inputs. You do not need Git or a GitHub account.
 
 ## Lesson 00 • Run the two course models
 
-Use 64-bit Windows 10 or 11 and standard 64-bit Python 3.13 with the Windows
-Python launcher (`py.exe`). You need internet access to install the Python libraries.
+Use 64-bit Windows 10 or 11. Connect to the internet for the first run.
+The course command sets up Python and runs both models. You can start
+without Python or the Windows Python launcher.
 
-## Select your HEC-RAS version
+### 1. Prepare HEC-RAS
 
 Use **HEC-RAS 7.0.1** to match the recordings. **7.0.2** also works.
 You only need one version. On the [USACE download page](https://www.hec.usace.army.mil/software/hec-ras/download.aspx),
 select the Windows setup package. Look under **Archived Versions** for 7.0.1.
 Open the version you intend to use. Complete its first-use steps and close it.
+Use the same Windows account for HEC-RAS and the course command.
 
-If both versions are in their standard folders, the launcher selects **7.0.1**.
-To select 7.0.2, add this option to each Setup, Check and Run command.
-
-```powershell
--RasExe "C:\Program Files (x86)\HEC\HEC-RAS\7.0.2\Ras.exe"
-```
-
-Check the version in the first line of the launcher output. Use the same
-version for all runs that you compare.
-
-## 1. Prepare the course folder
+### 2. Open the course folder
 
 Select **Extract All** on the downloaded ZIP. Use a short local path outside
 OneDrive. Open the extracted folder that contains `Course.ps1` and `data`.
 For a GitHub download, this folder is `llms-for-hecras-users-main`. In the File Explorer
 address bar, type `powershell` and press Enter.
 
-Run this command. It creates a local Python environment and checks the model inputs.
-It does not start HEC-RAS.
+### 3. Run both plans
+
+Copy this command into PowerShell. Press Enter.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Course.ps1 -Action Setup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Course.ps1
 ```
 
-Wait for `Setup complete`. The execution policy option applies to this command only.
-If HEC-RAS is in a different folder, add `-RasExe "D:\HEC\7.0.1\Ras.exe"` to
-each command. Use the path on your computer.
+Wait for **PASS. Models complete.** The first run can take several minutes.
+Keep the PowerShell window open. The execution policy option applies only
+to this command.
 
-## 2. Compute the plans
+The script uses an available 64-bit Python 3.13. If necessary, it downloads
+Python 3.13.17 from NuGet and verifies the file before extraction. It keeps
+this copy in the course folder. It creates `.venv` and installs the packages
+in `requirements.txt`. It checks HEC-RAS and the model inputs. Then it copies
+both projects to `work`, verifies the copies, runs the plans and checks the results.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Course.ps1 -Action Run
-```
+If both HEC-RAS versions are installed in their standard folders, the script
+selects 7.0.1. To select 7.0.2, add
+`-RasExe "C:\Program Files (x86)\HEC\HEC-RAS\7.0.2\Ras.exe"` to the command.
+For a different folder, use the full path to your `Ras.exe`.
+Use the same HEC-RAS version for all runs that you compare.
 
-Each run makes new copies in `work`. Wait for `Models complete`. Open the
-`FIRST_RUN_RESULTS.txt` file at the path in the window. Check for `PASS`.
+### 4. Check the results
+
+Open `FIRST_RUN_RESULTS.txt` at the path in the window. Check for `PASS`.
 Keep this file and both work folders for Lessons 04 and 05.
+Each new run uses the course environment and makes new project copies.
 
 | Project in the work folder | Plan | Check in HEC-RAS |
 | --- | --- | --- |
@@ -82,9 +83,17 @@ You must still review the hydraulic results.
 
 ## If a step stops
 
-Read `course.log` in the new folder under `outputs`. Keep the log and the work
-folder. Send the log to your instructor. To check setup again without installing
-packages or running a model, use `-Action Check` in place of `-Action Run`.
+Read the message above `STOP`. Open `course.log` at the path in the window.
+
+- If the first-use check stops, open the HEC-RAS version shown in the message.
+  Complete the first-use steps and close HEC-RAS.
+- If a download stops, check your connection. The first run can require access
+  to `api.nuget.org`, `pypi.org` and `files.pythonhosted.org`.
+- If you moved the course folder after setup, extract the ZIP to a new folder.
+  Keep your previous results.
+
+After you correct the problem, repeat the command in step 3.
+If the problem continues, send the log to your instructor.
 
 ## Lesson 07 • Blue Nob Canyon
 

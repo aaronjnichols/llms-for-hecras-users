@@ -1,8 +1,7 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
     [ValidateSet('Setup', 'Check', 'Run')]
-    [string]$Action,
+    [string]$Action = 'Run',
     [string]$RasExe
 )
 
@@ -14,6 +13,75 @@ $out = Join-Path $PSScriptRoot "outputs\${prefix}_$runId"
 $log = Join-Path $out 'course.log'
 $summary = Join-Path $out 'FIRST_RUN_RESULTS.txt'
 $oldPipConfig = $env:PIP_CONFIG_FILE
+$oldTemp = $env:TEMP
+$oldTmp = $env:TMP
+$courseLock = $null
+$pythonCheck = @'
+import sys, sysconfig, venv, ensurepip
+compatible = (
+    sys.implementation.name == 'cpython'
+    and sys.version_info[:2] == (3, 13)
+    and sysconfig.get_platform() == 'win-amd64'
+    and not sysconfig.get_config_var('Py_GIL_DISABLED')
+)
+sys.exit(0 if compatible and ('--venv' not in sys.argv or sys.prefix != sys.base_prefix) else 1)
+'@
+
+function Install-CourseRuntime {
+    # The Python Software Foundation publishes this x64 build on NuGet.
+    $runtime = Join-Path $PSScriptRoot '.python-3.13.17'
+    $executable = Join-Path $runtime 'python.exe'
+    if (Test-Path -LiteralPath $executable -PathType Leaf) { return $executable }
+
+    Write-Host 'Downloading Python 3.13.17 for this course folder.'
+    $url = 'https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg'
+    $checksum = 'DCE409744B088F94C6E37BA41F8100C384C27E029E843237364C602D30D475E5'
+    $archive = Join-Path $out 'python.zip'
+    $staging = Join-Path $out 'python'
+    $ProgressPreference = 'SilentlyContinue'
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive -TimeoutSec 180
+    } catch {
+        throw "Cannot download Python from api.nuget.org. Check your connection and run the command again. $($_.Exception.Message)"
+    }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $checksum) {
+        throw 'The Python download failed the file check. Run the command again.'
+    }
+    # Publish only a complete, verified runtime. Each attempt has its own output folder.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $staging)
+    [IO.Directory]::Move((Join-Path $staging 'tools'), $runtime)
+    Remove-Item -LiteralPath $archive -Force
+    Remove-Item -LiteralPath $staging -Recurse -Force
+    return $executable
+}
+
+function New-CourseEnvironment {
+    $basePython = $null
+    $launcherArgs = @()
+    foreach ($command in Get-Command -Name py.exe,python.exe -CommandType Application -All -ErrorAction SilentlyContinue) {
+        # Skip Windows Store aliases. They can open a prompt on a new computer.
+        if ($command.Source -like '*\Microsoft\WindowsApps\*') { continue }
+        $launcherArgs = @()
+        if ($command.Name -eq 'py.exe') { $launcherArgs = @('-3.13') }
+        try {
+            & $command.Source @launcherArgs -I -c $pythonCheck 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $basePython = $command.Source
+                break
+            }
+        } catch {
+            continue
+        }
+    }
+    if (-not $basePython) {
+        $basePython = Install-CourseRuntime
+        $launcherArgs = @()
+    }
+    Write-Host "Creating the course environment with $basePython."
+    & $basePython @launcherArgs -I -m venv --without-pip .venv
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot create the course environment. Extract the ZIP to a short local path with write access.' }
+}
 
 function Invoke-CoursePython {
     # Windows PowerShell transcripts can omit output from native programs.
@@ -25,11 +93,18 @@ function Invoke-CoursePython {
 }
 
 function Confirm-CoursePython {
-    & $python -I -c "import sys, sysconfig; sys.exit(0 if sys.prefix != sys.base_prefix and sys.implementation.name == 'cpython' and sys.version_info[:2] == (3,13) and sysconfig.get_platform() == 'win-amd64' and not sysconfig.get_config_var('Py_GIL_DISABLED') else 1)"
-    if ($LASTEXITCODE -ne 0) { throw 'Use standard 64-bit CPython 3.13 in the course environment.' }
+    & $python -I -c $pythonCheck --venv
+    if ($LASTEXITCODE -ne 0) { throw 'The course environment cannot use Python 3.13 x64. Extract the ZIP to a new folder and try again.' }
+    & $python -I --version
     if (-not (Select-String -LiteralPath '.venv\pyvenv.cfg' -Pattern '^include-system-site-packages\s*=\s*false\s*$' -Quiet)) {
         throw 'Use a separate course environment. Extract a fresh copy.'
     }
+}
+
+function Test-CoursePip {
+    $ErrorActionPreference = 'Continue'
+    & $python -I -m pip --version 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
 }
 
 # The only Python code supplied to students checks setup and runs the two baselines.
@@ -150,10 +225,15 @@ def main(action, exe, out, release):
         manifest[name] = checksum
     check_inputs(data, manifest)
     print('Checked both source models, the Blue Nob Canyon outlet and all package versions.')
-    if RasTcu.status(ras_version=exe).accepted is not True:
-        print(f'Open HEC-RAS {release} and complete the first-use steps for this Windows account.')
-        if action.lower() == 'run':
-            raise RuntimeError('Complete the HEC-RAS first-use steps before you run the models.')
+    first_use = RasTcu.status(ras_version=exe)
+    if first_use.accepted is not True:
+        print(f'Cannot confirm HEC-RAS first use for this Windows account ({first_use.reason}).')
+        print(f'Open HEC-RAS {release} at {exe}.')
+        print('Complete the first-use steps. Close HEC-RAS and run the course command again.')
+        if action.lower() != 'setup':
+            raise SystemExit(1)
+    else:
+        print(f'Checked HEC-RAS {release} first use for this Windows account.')
     if action.lower() != 'run':
         return
     work = Path.cwd() / 'work' / out.name
@@ -215,25 +295,44 @@ try {
         throw 'Use the official HEC-RAS 7.0.2 or 7.0.1 executable.'
     }
     Write-Host "HEC-RAS $release  $($engine.FullName)"
-    if ($Action -eq 'Setup' -and -not (Test-Path -LiteralPath '.venv')) {
-        if (-not (Get-Command py.exe -ErrorAction SilentlyContinue)) {
-            throw 'Install Python 3.13 x64 with the Windows Python launcher.'
-        }
-        & py.exe -3.13 -I -m venv .venv
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot create the course environment. Check Python 3.13.' }
+    try {
+        $courseLock = [IO.File]::Open((Join-Path $PSScriptRoot 'outputs\course.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    } catch [IO.IOException] {
+        throw 'The course folder is in use. Wait for the other command to finish.'
     }
-    if (-not (Test-Path -LiteralPath $python)) { throw 'Run Setup first.' }
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+        if ($Action -eq 'Check') { throw 'Run the course command first to create the Python environment.' }
+        New-CourseEnvironment
+    }
     Confirm-CoursePython
     $env:PIP_CONFIG_FILE = 'nul'
-    if ($Action -eq 'Setup') {
-        Invoke-CoursePython -m pip --isolated --require-virtualenv install --only-binary=:all: --no-deps -r requirements.txt
+    if ($Action -ne 'Check') {
+        $env:TEMP = Join-Path $PSScriptRoot '.venv'
+        $env:TMP = $env:TEMP
+    }
+    if (-not (Test-CoursePip)) {
+        if ($Action -eq 'Check') { throw 'The course environment needs pip. Run the course command again.' }
+        Write-Host 'Preparing pip in the course environment.'
+        Invoke-CoursePython -m ensurepip --upgrade --default-pip
+    }
+    if ($Action -ne 'Check') {
+        Write-Host 'Checking the course packages. The first download can take several minutes.'
+        try {
+            Invoke-CoursePython -m pip --isolated --require-virtualenv --disable-pip-version-check --no-cache-dir install --only-binary=:all: --no-deps -r requirements.txt
+        } catch {
+            throw 'Cannot install the course packages. Check your internet connection. Read the log and run the command again.'
+        }
+        $env:TEMP = $oldTemp
+        $env:TMP = $oldTmp
     }
     Invoke-CoursePython -m pip --isolated check
     Invoke-CoursePython -X utf8 -u -c $runner $Action $engine.FullName $out $release
     if ($Action -eq 'Run') {
-        Write-Host "Models complete. Read $summary"
+        Write-Host "PASS. Models complete. Read $summary"
+    } elseif ($Action -eq 'Check') {
+        Write-Host 'Check complete. Use -Action Run to compute both plans.'
     } else {
-        Write-Host "$Action complete. Use -Action Run to compute both plans."
+        Write-Host 'Setup complete. Use -Action Check before you compute the plans.'
     }
 } catch {
     if ($Action -eq 'Run') {
@@ -242,7 +341,10 @@ try {
     Write-Host "STOP. $($_.Exception.Message) Log file $log"
     exit 1
 } finally {
+    if ($courseLock) { $courseLock.Dispose() }
     $env:PIP_CONFIG_FILE = $oldPipConfig
+    $env:TEMP = $oldTemp
+    $env:TMP = $oldTmp
     Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
     Pop-Location
 }
