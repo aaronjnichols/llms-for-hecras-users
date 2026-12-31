@@ -1,0 +1,49 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Davis storm system in 3D</title>
+<style>*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c1a23;overflow:hidden;font-family:Inter,"Segoe UI",sans-serif;color:#e9f0f2}
+#ui{position:absolute;left:24px;top:20px;width:330px;background:rgba(12,26,35,.86);border:1px solid #2c4452;border-radius:10px;padding:16px 18px;font-size:14px;line-height:1.45}
+#ui h1{font-size:19px;margin:0 0 4px}#ui p{margin:0 0 10px;color:#a9bcc5}#ui label{display:block;margin:9px 0 2px}#ui input[type=range]{width:100%}
+#tip{position:absolute;display:none;background:#fff;color:#14232e;border-radius:6px;padding:7px 10px;font-size:13px;pointer-events:none;white-space:pre}
+.lab{position:absolute;transform:translate(-50%,-130%);background:#f47230;color:#1c0d02;font-weight:700;font-size:26px;border-radius:6px;padding:5px 12px;white-space:nowrap;pointer-events:none}
+body.clip #ui{display:none}</style></head><body>
+<div id="ui"><h1>Davis storm system</h1><p>132 pipes, 133 nodes, one pump station. Read from the model geometry file. Heights are stretched so the pipes are visible.</p>
+<label>Ground opacity</label><input id="op" type="range" min="0" max="1" step=".01" value=".25">
+<label>Vertical stretch: <span id="vxv">25</span>x</label><input id="vx" type="range" min="1" max="50" value="25">
+<label><input id="adv" type="checkbox" checked> Highlight 8 pipes that slope uphill</label><p style="margin:10px 0 0">Drag to turn. Scroll to zoom. Right-drag to pan. Hover a pipe for details.</p></div><div id="tip"></div>
+<script type="importmap">{"imports":{"three":"__THREE__"}}</script>
+<script type="application/json" id="data">__DATA__</script>
+<script type="module">
+import * as T from 'three';
+const D=JSON.parse(document.getElementById('data').textContent),clip=location.hash.includes('clip');if(clip)document.body.classList.add('clip');
+const R=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});R.setPixelRatio(clip?1:Math.min(2,devicePixelRatio));document.body.prepend(R.domElement);
+const S=new T.Scene();S.background=new T.Color('#0c1a23');S.fog=new T.Fog('#0c1a23',14000,30000);const C=new T.PerspectiveCamera(42,1,10,60000);
+S.add(new T.HemisphereLight('#dff1ff','#26333a',1.5));const sun=new T.DirectionalLight('#fff3dd',2.2);sun.position.set(-6000,7000,3000);S.add(sun);
+const G=new T.Group();S.add(G);const Z0=35,g=D.grid,st=2,w=Math.floor((g.w-1)/st)+1,h=Math.floor((g.h-1)/st)+1;
+const pos=new Float32Array(w*h*3),col=new Float32Array(w*h*3),ramp=[[27,'#2d5b63'],[36,'#4f8374'],[44,'#8ba878'],[54,'#c9bd86'],[71,'#efe3c2']].map(([z,c])=>[z,new T.Color(c)]);
+const rc=z=>{for(let i=1;i<ramp.length;i++)if(z<=ramp[i][0]){const a=ramp[i-1],b=ramp[i];return a[1].clone().lerp(b[1],Math.max(0,(z-a[0])/(b[0]-a[0])))}return ramp.at(-1)[1]};
+for(let j=0;j<h;j++)for(let i=0;i<w;i++){const k=j*w+i,z=g.z[j*st*g.w+i*st];pos.set([g.x0+(i*st+.5)*g.res,z-Z0,-(g.y0-(j*st+.5)*g.res)],k*3);const c=rc(z);col.set([c.r,c.g,c.b],k*3)}
+const idx=[];for(let j=0;j<h-1;j++)for(let i=0;i<w-1;i++){const a=j*w+i;idx.push(a,a+w,a+1,a+1,a+w,a+w+1)}
+const tg=new T.BufferGeometry();tg.setAttribute('position',new T.BufferAttribute(pos,3));tg.setAttribute('color',new T.BufferAttribute(col,3));tg.setIndex(idx);
+let vx=25;const tn=()=>{const q=tg.clone();q.scale(1,vx,1);q.computeVertexNormals();return q};
+const tm=new T.MeshStandardMaterial({vertexColors:true,roughness:1,transparent:true,side:T.DoubleSide});let ter;
+const dc=d=>new T.Color('#1f7fd1').lerp(new T.Color('#9be8ff'),Math.min(1,(d-1.25)/4.75)),pipes=[],shafts=[];let inner;
+function build(){G.clear();ter=new T.Mesh(tn(),tm);ter.renderOrder=5;G.add(ter);pipes.length=0;
+ for(const p of D.pipes){const v=p.pts.map(q=>new T.Vector3(q[0],(q[2]+p.d/2-Z0)*vx,-q[1])),cv=new T.CurvePath();for(let i=1;i<v.length;i++)if(v[i].distanceTo(v[i-1])>.1)cv.add(new T.LineCurve3(v[i-1],v[i]));
+  const m=new T.Mesh(new T.TubeGeometry(cv,Math.max(2,v.length*3),16+p.d*9,10),new T.MeshStandardMaterial({color:dc(p.d),roughness:.35,metalness:.1}));m.userData=p;G.add(m);pipes.push(m)}
+ const ng=new T.CylinderGeometry(20,20,1,10),nm=new T.MeshStandardMaterial({color:'#e9f0f2',transparent:true,opacity:.75});
+ for(const n of D.nodes){const m=new T.Mesh(ng,nm),a=(n.inv-Z0)*vx,b=(n.top-Z0)*vx;m.scale.y=Math.max(1,b-a);m.position.set(n.x,(a+b)/2,-n.y);G.add(m)}
+ const pu=new T.Mesh(new T.BoxGeometry(170,260,170),new T.MeshStandardMaterial({color:'#f2a600'}));pu.position.set(D.pump[0],250,-D.pump[1]);G.add(pu);paint()}
+let advOn=1;function paint(){for(const m of pipes){const a=m.userData.slope<0;m.material.color.copy(a&&advOn?dc(m.userData.d).lerp(new T.Color('#ff6a1f'),advOn):dc(m.userData.d));m.material.emissive.set(a?'#ff4a00':'#000');m.material.emissiveIntensity=a?.55*advOn:0;m.material.transparent=!a;m.material.opacity=a?1:1-.55*advOn*(clip?1:.4)}}
+function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}addEventListener('resize',size);size();build();
+const labs=clip?D.pipes.filter(p=>p.slope<0).map(p=>{const e=document.createElement('div');e.className='lab';e.textContent=`Pipe ${p.name}: rises ${(p.dz-p.uz).toFixed(2)} ft`;document.body.append(e);const q=p.pts[Math.floor(p.pts.length/2)];return{e,p,v:new T.Vector3(q[0],0,-q[1]),z:q[2]}}):[];
+let az=.6,el=.62,dist=11500,tx=0,ty=0,tz=0;const place=()=>{C.position.set(tx+dist*Math.cos(el)*Math.sin(az),ty+dist*Math.sin(el),tz+dist*Math.cos(el)*Math.cos(az));C.lookAt(tx,ty,tz)};
+const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)},mix=(a,b,t)=>a+(b-a)*t;
+/* scripted camera for the lesson clip: u runs 0 to 1 */
+window.clipAt=u=>{const dive=ss(.16,.38,u),find=ss(.55,.68,u);az=.35+u*2.3;el=mix(mix(.62,.2,dive),.72,find);dist=mix(mix(12500,5600,dive),10200,find);ty=mix(100,60,dive);const b=D.pump;tx=mix(0,b[0]*.55,dive*(1-find));tz=mix(0,-b[1]*.55,dive*(1-find));
+ tm.opacity=mix(mix(1,.16,ss(.12,.32,u)),.1,find);tm.depthWrite=tm.opacity>.95;advOn=find;paint();place();R.render(S,C);
+ const show=ss(.68,.74,u);labs.forEach((l,i)=>{const q=l.v.clone();q.y=(l.z-Z0)*vx+70;q.project(C);l.e.style.left=(q.x+1)/2*innerWidth+'px';l.e.style.top=(1-q.y)/2*innerHeight+'px';l.e.style.opacity=(l.p.dz-l.p.uz)>.4?show:0})};
+if(clip){clipAt(0);window.ready=true}else{tm.opacity=.25;tm.depthWrite=false;const $=i=>document.getElementById(i);$('op').oninput=e=>{tm.opacity=+e.target.value;tm.depthWrite=tm.opacity>.95};$('vx').oninput=e=>{vx=+e.target.value;$('vxv').textContent=vx;build()};$('adv').onchange=e=>{advOn=e.target.checked?1:0;paint()};
+ const cv=R.domElement;let drag=null;cv.oncontextmenu=e=>e.preventDefault();cv.onpointerdown=e=>{drag=[e.clientX,e.clientY,e.button];cv.setPointerCapture(e.pointerId)};cv.onpointerup=()=>drag=null;
+ const ray=new T.Raycaster(),m2=new T.Vector2(),tip=$('tip');cv.onpointermove=e=>{if(drag){const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(drag[2]===2){const k=dist/1400;tx-=(dx*Math.cos(az)+dy*Math.sin(az))*k;tz+=(dx*Math.sin(az)-dy*Math.cos(az))*k}else{az-=dx*.005;el=Math.min(1.5,Math.max(.03,el+dy*.005))}drag[0]=e.clientX;drag[1]=e.clientY;return}
+  m2.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);ray.setFromCamera(m2,C);const hit=ray.intersectObjects(pipes)[0];if(hit){const p=hit.object.userData;tip.style.display='block';tip.style.left=e.clientX+14+'px';tip.style.top=e.clientY+14+'px';tip.textContent=`Pipe ${p.name}\n${p.us} to ${p.ds}\nDiameter ${p.d} ft, length ${p.len} ft\nInvert ${p.uz} ft to ${p.dz} ft${p.slope<0?'\nSlopes uphill':''}`}else tip.style.display='none'};
+ cv.onwheel=e=>{e.preventDefault();dist=Math.min(26000,Math.max(900,dist*Math.exp(e.deltaY*.001)))};(function loop(){place();R.render(S,C);requestAnimationFrame(loop)})()}
+</script></body></html>

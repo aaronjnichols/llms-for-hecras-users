@@ -1,2 +1,3 @@
 .git_archival.txt export-subst
 *.cmd text eol=crlf
+/production export-ignore
